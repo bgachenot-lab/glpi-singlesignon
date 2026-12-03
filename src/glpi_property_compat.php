@@ -42,7 +42,9 @@ if ($glpi12) {
     abstract class ProviderBase extends CommonDBTM
     {
         public bool $dohistory = true;
+        public array $history_blacklist = ['client_secret'];
         public static string $rightname = 'config';
+        public static array $undisclosedFields = ['client_secret'];
     }
 
     abstract class ProviderFieldBase extends CommonDBTM
@@ -88,7 +90,9 @@ if ($glpi12) {
     abstract class ProviderBase extends CommonDBTM
     {
         public $dohistory = true;
+        public $history_blacklist = ['client_secret'];
         public static $rightname = 'config';
+        public static $undisclosedFields = ['client_secret'];
     }
 
     abstract class ProviderFieldBase extends CommonDBTM
