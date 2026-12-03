@@ -98,6 +98,11 @@ function plugin_init_singlesignon()
     ];
     $PLUGIN_HOOKS[Hooks::ADD_CSS]['singlesignon'] = ['css/preference.css'];
     $PLUGIN_HOOKS[Hooks::ADD_CSS_ANONYMOUS_PAGE]['singlesignon'] = ['css/login.css'];
+
+    // Encrypted with the GLPI key: `glpi:security:change_key` re-encrypts it.
+    $PLUGIN_HOOKS[Hooks::SECURED_FIELDS]['singlesignon'] = [
+        'glpi_plugin_singlesignon_providers.client_secret',
+    ];
 }
 
 // Get the name and the version of the plugin - Needed

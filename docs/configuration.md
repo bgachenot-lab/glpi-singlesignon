@@ -28,6 +28,8 @@ Inactive providers are hidden on the login page and will not complete login.
 
 The application credentials from your identity provider’s admin console. Treat the secret like a password.
 
+The Client Secret is stored encrypted with the GLPI security key (`config/glpicrypt.key`), like the mail collector passwords. Back up this key with the database: without it, the secret cannot be decrypted and must be entered again. `php bin/console glpi:security:change_key` re-encrypts it with the new key. Leaving the field empty when editing a provider keeps the stored secret.
+
 ---
 
 ## OAuth URLs and HTTP

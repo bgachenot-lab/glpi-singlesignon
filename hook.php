@@ -61,7 +61,7 @@ function plugin_singlesignon_install()
             `type`                       VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL,
             `name`                       VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL,
             `client_id`                  VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL,
-            `client_secret`              VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+            `client_secret`              TEXT COLLATE utf8mb4_unicode_ci NULL,
             `scope`                      VARCHAR(255) COLLATE utf8mb4_unicode_ci NULL,
             `extra_options`              VARCHAR(255) COLLATE utf8mb4_unicode_ci NULL,
             `url_authorize`              VARCHAR(255) COLLATE utf8mb4_unicode_ci NULL,
@@ -323,7 +323,34 @@ function plugin_singlesignon_install()
         );
     }
 
+    /**
+     * Client secret encrypted with the GLPI key: the ciphertext does not fit
+     * in VARCHAR(255) for long secrets.
+     */
+    $clientSecretField = $DB->getField($providersTable, 'client_secret', false);
+    if ($clientSecretField !== null && stripos((string) $clientSecretField['Type'], 'varchar') === 0) {
+        $migration->changeField($providersTable, 'client_secret', 'client_secret', 'text');
+    }
+
     $migration->executeMigration();
+
+    // Encrypt the secrets stored in clear text by previous versions. Done once:
+    // running it again after a GLPI key change would encrypt ciphertexts twice.
+    if (empty($current['client_secret_encrypted'])) {
+        $glpiKey = new GLPIKey();
+        foreach ($DB->request(['SELECT' => ['id', 'client_secret'], 'FROM' => $providersTable]) as $row) {
+            $secret = (string) ($row['client_secret'] ?? '');
+            if ($secret === '' || Provider::isEncryptedSecret($secret)) {
+                continue;
+            }
+            $DB->update(
+                $providersTable,
+                ['client_secret' => $glpiKey->encrypt($secret)],
+                ['id' => $row['id']],
+            );
+        }
+        $current['client_secret_encrypted'] = 1;
+    }
 
     $current['version'] = PLUGIN_SINGLESIGNON_VERSION;
     Config::setConfigurationValues('plugin:singlesignon', $current);

@@ -27,6 +27,8 @@ declare(strict_types=1);
 namespace GlpiPlugin\Singlesignon;
 
 use Glpi\Exception\TooManyResultsException;
+use GLPIKey;
+use SodiumException;
 use RuleRight;
 use Throwable;
 use JsonPath\JsonObject;
@@ -305,8 +307,19 @@ class Provider extends ProviderBase
             $error_detected[] = __s('A Client ID is required', 'singlesignon');
         }
 
-        if (!isset($input['client_secret']) || empty($input['client_secret'])) {
-            $error_detected[] = __s('A Client Secret is required', 'singlesignon');
+        // The client secret is stored encrypted with the GLPI key. An empty value
+        // on update keeps the stored secret (API clients do not receive it, see
+        // $undisclosedFields), and an unchanged value is not encrypted again.
+        if (!isset($input['client_secret']) || $input['client_secret'] === '') {
+            unset($input['client_secret']);
+            if (empty($this->fields['client_secret'])) {
+                $error_detected[] = __s('A Client Secret is required', 'singlesignon');
+            }
+        } elseif (!empty($this->fields['client_secret']) && $input['client_secret'] === $this->getClientSecret()) {
+            unset($input['client_secret']);
+        } elseif (!static::isEncryptedSecret((string) $input['client_secret'])) {
+            // Already encrypted values (e.g. a cloned provider) are kept as is.
+            $input['client_secret'] = (new GLPIKey())->encrypt((string) $input['client_secret']);
         }
 
         if ($type === 'generic') {
@@ -522,6 +535,10 @@ class Provider extends ProviderBase
             'field' => 'client_secret',
             'name' => __('Client Secret', 'singlesignon'),
             'datatype' => 'text',
+            // Encrypted value: neither searchable nor displayed in lists
+            'nosearch' => true,
+            'nodisplay' => true,
+            'massiveaction' => false,
         ];
 
         $tab[] = [
@@ -899,13 +916,43 @@ class Provider extends ProviderBase
 
     public function getClientSecret()
     {
-        $value = "";
-
-        if (isset($this->fields['client_secret']) && !empty($this->fields['client_secret'])) {
-            $value = $this->fields['client_secret'];
+        $value = (string) ($this->fields['client_secret'] ?? '');
+        if ($value === '') {
+            return '';
         }
 
-        return $value;
+        return (string) (new GLPIKey())->decrypt($value);
+    }
+
+    /**
+     * Whether a stored client secret was encrypted with the current GLPI key.
+     * Used by the migration to encrypt secrets stored in clear text by older
+     * versions, without the warnings GLPIKey::decrypt() raises on failure.
+     */
+    public static function isEncryptedSecret(string $value): bool
+    {
+        $key = (new GLPIKey())->get();
+        if ($key === null || $key === '' || $value === '') {
+            return false;
+        }
+
+        $raw = \base64_decode($value, true); //@phpstan-ignore theCodingMachineSafe.function
+        $nonce_length = SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES;
+        if ($raw === false || strlen($raw) <= $nonce_length + SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_ABYTES) {
+            return false;
+        }
+
+        $nonce = substr($raw, 0, $nonce_length);
+        try {
+            return \sodium_crypto_aead_xchacha20poly1305_ietf_decrypt( //@phpstan-ignore theCodingMachineSafe.function
+                substr($raw, $nonce_length),
+                $nonce,
+                $nonce,
+                $key,
+            ) !== false;
+        } catch (SodiumException) {
+            return false;
+        }
     }
 
     public function getScope()
